@@ -498,6 +498,58 @@ public class FadingSpotifyControllerTests
         Assert.Equal(["start", "restore 0"], _inner.Calls);
     }
 
+    // Once a start has put an owed level back, nothing is owed: with fades off the next stop
+    // leaves the level alone again.
+    [Fact]
+    public async Task AStartThatPutTheOwedLevelBack_LeavesNothingOwed()
+    {
+        var controller = Build(TimeSpan.Zero);
+        await controller.MuteAsync(TimeSpan.Zero);
+        _fader.Outcomes.Enqueue(FadeOutcome.Failed);
+        await controller.StopAsync();
+        await controller.StartAsync(null, shuffle: false);
+        _inner.Calls.Clear();
+
+        await controller.StopAsync();
+
+        Assert.Equal(["stop"], _inner.Calls);
+    }
+
+    // A relaunched Spotify has no audio to silence; the level it is given back once heard
+    // settles what the mute owed, so a later stop whose fade fails restores nothing.
+    [Fact]
+    public async Task ALevelOwedBroughtBackOnceHeard_LeavesNothingOwed()
+    {
+        var controller = Build();
+        _fader.Outcomes.Enqueue(FadeOutcome.Landed);          // the mute
+        _fader.Outcomes.Enqueue(FadeOutcome.Failed);          // the stop's restore
+        _fader.Outcomes.Enqueue(FadeOutcome.NothingToFade);   // the start's silence
+        _fader.Outcomes.Enqueue(FadeOutcome.Landed);          // restored once heard
+        _fader.Outcomes.Enqueue(FadeOutcome.Failed);          // the next stop's fade out
+        await controller.MuteAsync(MuteFade);
+        await controller.StopAsync();
+        await controller.StartAsync(null, shuffle: false);
+        _inner.Calls.Clear();
+
+        await controller.StopAsync();
+
+        Assert.Equal(["silence 1500", "stop"], _inner.Calls);
+    }
+
+    // The host never starts muted music, but a start would end the mute: the next stop fades.
+    [Fact]
+    public async Task StartAsync_WhileMuted_EndsTheMute()
+    {
+        var controller = Build();
+        await controller.MuteAsync(MuteFade);
+        await controller.StartAsync(null, shuffle: false);
+        _inner.Calls.Clear();
+
+        await controller.StopAsync();
+
+        Assert.Equal(["silence 1500", "stop", "restore once quiet"], _inner.Calls);
+    }
+
     [Fact]
     public async Task StopAsync_AfterAnUnmute_IsTheUsualFadedStop()
     {
