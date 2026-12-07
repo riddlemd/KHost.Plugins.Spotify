@@ -3,7 +3,7 @@
 ![KHost.Plugins.Spotify: music between the singers](docs/assets/social-preview.png)
 
 [![Release](https://img.shields.io/github/v/release/riddlemd/KHost.Plugins.Spotify?label=release&color=7fb069)](https://github.com/riddlemd/KHost.Plugins.Spotify/releases/latest)
-[![KHost plugin API 8](https://img.shields.io/badge/KHost-plugin%20API%208-c8372d)](https://github.com/riddlemd/KHost)
+[![KHost contracts 1.4](https://img.shields.io/badge/KHost-contracts%201.4-c8372d)](https://github.com/riddlemd/KHost)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#platforms)
 [![Spotify desktop app](https://img.shields.io/badge/Spotify-desktop%20app-1DB954?logo=spotify&logoColor=white)](https://www.spotify.com/download/)
@@ -160,7 +160,7 @@ nothing a host can act on. macOS has none to state, and Linux states that it doe
 
 ## Build from source
 
-The plugin builds against the published contracts, `KHost.Abstractions` and `KHost.Common` 0.61.0, as NuGet packages.
+The plugin builds against the published contracts, `KHost.Abstractions` and `KHost.Common` 1.4.0, as NuGet packages.
 Until they are on nuget.org they come from the local feed KHost's `./build/pack-contracts.sh` fills (see KHost's
 AGENTS.md, **The published contracts**).
 
@@ -171,9 +171,9 @@ dotnet test tests/KHost.Plugins.Spotify.Tests
 
 It targets `net10.0` and `net10.0-windows10.0.19041.0`; the second exists only for the Windows media session.
 
-The manifest's `apiVersion` is 8, the plugin API this was built against; a host runs it when that lies within the range
-the host supports. Settings reach the plugin as `IOptionsMonitor<SpotifySettings>`, named by the `SpotifyPlugin` entry
-point, and are read on each use.
+The manifest carries no `apiVersion`. The host reads the contracts the plugin needs from the `KHost.Abstractions`
+it was built against, and runs it when its own contracts are new enough. Settings reach the plugin as
+`IOptionsMonitor<SpotifySettings>`, named by the `SpotifyPlugin` entry point, and are read on each use.
 
 ## License
 
