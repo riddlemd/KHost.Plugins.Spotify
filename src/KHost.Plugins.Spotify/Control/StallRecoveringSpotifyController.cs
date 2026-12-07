@@ -117,6 +117,14 @@ internal sealed class StallRecoveringSpotifyController : ISpotifyController
     public Task SkipAsync(CancellationToken cancellationToken = default)
         => _inner.SkipAsync(cancellationToken);
 
+    /// <summary>Not a pause: muted music is still playing, so a stall during a song is still
+    /// nudged, and the layer below keeps it silent.</summary>
+    public Task<bool> MuteAsync(TimeSpan fade, CancellationToken cancellationToken = default)
+        => _inner.MuteAsync(fade, cancellationToken);
+
+    public Task UnmuteAsync(TimeSpan fade, CancellationToken cancellationToken = default)
+        => _inner.UnmuteAsync(fade, cancellationToken);
+
     private async Task CheckAsync()
     {
         try

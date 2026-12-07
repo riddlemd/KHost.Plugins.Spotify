@@ -37,5 +37,14 @@ internal sealed class FakeSpotifyFader(List<string> calls) : ISpotifyFader
         return Task.FromResult(Next());
     }
 
-    private FadeOutcome Next() => Outcomes.Count > 0 ? Outcomes.Dequeue() : Outcome;
+    /// <summary>Thrown from every fade once set, standing in for a Spotify that went away.</summary>
+    public Exception? Throws { get; set; }
+
+    private FadeOutcome Next()
+    {
+        if (Throws is not null)
+            throw Throws;
+
+        return Outcomes.Count > 0 ? Outcomes.Dequeue() : Outcome;
+    }
 }

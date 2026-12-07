@@ -100,6 +100,37 @@ public class StallRecoveringSpotifyControllerTests
         => Assert.Same(_controller.LastCheck, await Task.WhenAny(_controller.LastCheck, Task.Delay(TimeSpan.FromSeconds(10))));
 
     [Fact]
+    public async Task MuteAndUnmute_ReachTheBackendAsAsked()
+    {
+        _inner.CanMute = true;
+
+        Assert.True(await _controller.MuteAsync(TimeSpan.FromMilliseconds(800)));
+        await _controller.UnmuteAsync(TimeSpan.FromMilliseconds(900));
+
+        Assert.Equal(["mute 800", "unmute 900"], Commands);
+    }
+
+    [Fact]
+    public async Task MuteAsync_ABackendThatCannot_SaysNo()
+        => Assert.False(await _controller.MuteAsync(TimeSpan.FromMilliseconds(800)));
+
+    // Muted music is still playing music: a stall during a song is nudged like any other, and
+    // the layer below keeps it silent.
+    [Fact]
+    public async Task AStallWhileMuted_IsStillNudged()
+    {
+        _inner.CanMute = true;
+        await _controller.MuteAsync(TimeSpan.FromMilliseconds(800));
+
+        Stall();
+        _inner.State = Playing();
+        await ConfirmAsync(2);
+        await SettleAsync();
+
+        Assert.Equal(["mute 800", "resume"], Commands);
+    }
+
+    [Fact]
     public async Task ATrackThatEndsWithoutAdvancing_IsPlayedAgain()
     {
         Stall();
