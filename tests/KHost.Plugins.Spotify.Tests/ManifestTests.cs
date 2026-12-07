@@ -18,7 +18,6 @@ public class ManifestTests
         var manifest = Read();
 
         Assert.NotEqual(Guid.Empty, manifest.Id);
-        Assert.Equal(PluginApi.CurrentVersion, manifest.ApiVersion);
         Assert.Equal("KHost.Plugins.Spotify.dll", manifest.EntryAssembly);
         Assert.NotEmpty(manifest.Settings);
     }

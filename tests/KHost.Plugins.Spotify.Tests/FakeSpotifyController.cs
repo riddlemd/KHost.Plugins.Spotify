@@ -92,4 +92,20 @@ public sealed class FakeSpotifyController : ISpotifyController
         Calls.Add("skip");
         return Task.CompletedTask;
     }
+
+    /// <summary>Whether a mute is taken. Off by default, as on every real backend: muting is the
+    /// fader's job, not the backend's.</summary>
+    public bool CanMute { get; set; }
+
+    public Task<bool> MuteAsync(TimeSpan fade, CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"mute {fade.TotalMilliseconds:0}");
+        return Task.FromResult(CanMute);
+    }
+
+    public Task UnmuteAsync(TimeSpan fade, CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"unmute {fade.TotalMilliseconds:0}");
+        return Task.CompletedTask;
+    }
 }

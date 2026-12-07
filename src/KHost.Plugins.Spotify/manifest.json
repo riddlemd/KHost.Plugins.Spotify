@@ -10,7 +10,6 @@
   "description": "Plays break music through the Spotify desktop app on this machine.",
   "icon": "music-note-beamed",
   "entryAssembly": "KHost.Plugins.Spotify.dll",
-  "apiVersion": 8,
   "settings": [
     { "key": "playlistUri", "type": "string", "section": "Break music", "label": "Playlist", "optional": true, "description": "A Spotify link or URI. Blank resumes whatever Spotify has loaded." },
     { "key": "shuffle", "type": "bool", "section": "Break music", "label": "Shuffle the playlist", "default": true },

@@ -34,6 +34,13 @@ public sealed class SpotifyBreakMusicProvider : IBreakMusicProvider, IDisposable
     private readonly IDisposable? _settingsSubscription;
     private string? _warnedPlaylist;
 
+    /// <summary>A mute landed and neither an unmute nor a stop has followed.</summary>
+    private volatile bool _muted;
+
+    /// <summary>Long enough for a stop and the restore behind it, which waits up to two seconds
+    /// for Spotify to go quiet on Windows.</summary>
+    private static readonly TimeSpan DisposeStopLimit = TimeSpan.FromSeconds(5);
+
     public SpotifyBreakMusicProvider(
         ILogger<SpotifyBreakMusicProvider> logger, IPluginContext context, IOptionsMonitor<SpotifySettings> settings,
         IMessageBroker broker, IFlashService flash, IBreakMusicSettings breakMusic)
@@ -249,8 +256,14 @@ public sealed class SpotifyBreakMusicProvider : IBreakMusicProvider, IDisposable
 
     /// <summary><paramref name="fadeDuration"/> is ignored: the fade is KHost's App Setting,
     /// read live, and the level is put back once stopped so Spotify is never left muted.</summary>
-    public Task StopAsync(TimeSpan? fadeDuration = null, CancellationToken cancellationToken = default)
-        => _controller.StopAsync(cancellationToken);
+    /// <remarks>While muted, nothing is faded: Spotify is stopped, then put back at the level
+    /// from before the mute.</remarks>
+    public async Task StopAsync(TimeSpan? fadeDuration = null, CancellationToken cancellationToken = default)
+    {
+        await _controller.StopAsync(cancellationToken);
+
+        _muted = false;
+    }
 
     /// <summary>Skipping is the one command that changes what is playing, so this reads the track
     /// back afterwards instead of trusting the console's last render of it.</summary>
@@ -284,11 +297,58 @@ public sealed class SpotifyBreakMusicProvider : IBreakMusicProvider, IDisposable
         return state;
     }
 
+    /// <summary>Takes Spotify's own level to silence over <paramref name="fadeDuration"/> and
+    /// leaves it playing. False on Linux, or wherever its level cannot be reached: the host then
+    /// stops it for the song instead.</summary>
+    public async Task<bool> MuteAsync(TimeSpan fadeDuration, CancellationToken cancellationToken = default)
+    {
+        var muted = await _controller.MuteAsync(fadeDuration, cancellationToken);
+
+        _muted = muted;
+
+        if (muted)
+            _logger.LogInformation("Break music muted in Spotify; it keeps playing, silent");
+        else
+            _logger.LogInformation("Spotify could not be muted, so the host stops it instead");
+
+        return muted;
+    }
+
+    /// <summary>Back to the level from before the mute, from wherever the track has got to.</summary>
+    public async Task UnmuteAsync(TimeSpan fadeDuration, CancellationToken cancellationToken = default)
+    {
+        await _controller.UnmuteAsync(fadeDuration, cancellationToken);
+
+        _muted = false;
+    }
+
     /// <summary>Deliberately nothing: Spotify's level belongs to whoever set it there, not to a
     /// slider the host can move behind the room's back.</summary>
     public Task SetVolumeAsync(float volume, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 
-    public void Dispose() => _settingsSubscription?.Dispose();
+    /// <summary>The host stops muted music when it closes. If it never did, Spotify is stopped
+    /// and its level put back here, so it is not left turned down to nothing.</summary>
+    public void Dispose()
+    {
+        _settingsSubscription?.Dispose();
+
+        if (_muted)
+            StopMutedForDispose();
+    }
+
+    /// <summary>Best effort, and capped: a Spotify that will not answer must not hold a shutdown.</summary>
+    private void StopMutedForDispose()
+    {
+        try
+        {
+            if (!Task.Run(() => StopAsync()).Wait(DisposeStopLimit))
+                _logger.LogWarning("Spotify did not stop within {Limit} while muted; its level may still be down", DisposeStopLimit);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not put Spotify's level back while muted; it may still be down");
+        }
+    }
 
 }

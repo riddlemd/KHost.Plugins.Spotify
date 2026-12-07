@@ -3,7 +3,7 @@
 ![KHost.Plugins.Spotify: music between the singers](docs/assets/social-preview.png)
 
 [![Release](https://img.shields.io/github/v/release/riddlemd/KHost.Plugins.Spotify?label=release&color=7fb069)](https://github.com/riddlemd/KHost.Plugins.Spotify/releases/latest)
-[![KHost plugin API 8](https://img.shields.io/badge/KHost-plugin%20API%208-c8372d)](https://github.com/riddlemd/KHost)
+[![KHost contracts 1.4](https://img.shields.io/badge/KHost-contracts%201.4-c8372d)](https://github.com/riddlemd/KHost)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#platforms)
 [![Spotify desktop app](https://img.shields.io/badge/Spotify-desktop%20app-1DB954?logo=spotify&logoColor=white)](https://www.spotify.com/download/)
@@ -46,6 +46,8 @@ singers, and takes it off again when one starts.
   its own button included, and then sits paused at 0:00 when it cannot play the track ("Spotify can't play this right
   now"). The console then says break music did not start, instead of showing Playing over silence.
 - **Nudges a stalled Spotify** that ends a track without starting the next (see [Stall recovery](#stall-recovery)).
+- **Can keep playing, silent, through a song** when KHost's break music is set to: Spotify's level goes to nothing
+  and comes back up from wherever the track has got to. On Linux KHost stops it instead.
 
 ## Platforms
 
@@ -57,6 +59,7 @@ singers, and takes it off again when one starts.
 | Reads state and track back | ✅ | ✅ | ✅ |
 | Told when Spotify moves by itself | ✅ | ✅ | ❌ asked instead |
 | Fades | ✅ | ✅ | ❌ |
+| Keeps playing silent through a song | ✅ | ✅ | ❌ stopped instead |
 | Choose the playlist | ✅ | ✅ via the `spotify:` URI, see [Windows](#windows) | ✅ |
 | Shuffle | ✅ | left to Spotify's own setting | ✅ |
 | Release zip | portable | `-win` | portable |
@@ -118,6 +121,9 @@ same level. If the host moves Spotify's slider while it is playing, the next fad
 move it while break music is faded out, their level is kept rather than overwritten. A fade that cannot reach Spotify's
 level lets the command through unfaded, and the console says so once.
 
+Keeping it playing through a song uses the same level: down to 0 over KHost's fade, and back to the level found. A
+stall nudged meanwhile stays silent. Stopping while it is silent puts the level from before back, even with fades off.
+
 ### Stall recovery
 
 Spotify is prone to ending a track without starting the next. When playback stops near the end of a track, or sits at
@@ -160,7 +166,7 @@ nothing a host can act on. macOS has none to state, and Linux states that it doe
 
 ## Build from source
 
-The plugin builds against the published contracts, `KHost.Abstractions` and `KHost.Common` 0.61.0, as NuGet packages.
+The plugin builds against the published contracts, `KHost.Abstractions` and `KHost.Common` 1.4.0, as NuGet packages.
 Until they are on nuget.org they come from the local feed KHost's `./build/pack-contracts.sh` fills (see KHost's
 AGENTS.md, **The published contracts**).
 
@@ -171,9 +177,9 @@ dotnet test tests/KHost.Plugins.Spotify.Tests
 
 It targets `net10.0` and `net10.0-windows10.0.19041.0`; the second exists only for the Windows media session.
 
-The manifest's `apiVersion` is 8, the plugin API this was built against; a host runs it when that lies within the range
-the host supports. Settings reach the plugin as `IOptionsMonitor<SpotifySettings>`, named by the `SpotifyPlugin` entry
-point, and are read on each use.
+The manifest carries no `apiVersion`. The host reads the contracts the plugin needs from the `KHost.Abstractions`
+it was built against, and runs it when its own contracts are new enough. Settings reach the plugin as
+`IOptionsMonitor<SpotifySettings>`, named by the `SpotifyPlugin` entry point, and are read on each use.
 
 ## License
 

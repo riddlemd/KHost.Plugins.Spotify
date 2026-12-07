@@ -582,6 +582,149 @@ public class SpotifyBreakMusicProviderTests
         _subscription.Received(1).Dispose();
     }
 
+    // ── keeping it playing, silent, through a song ─────────────────────────────────────
+
+    [Fact]
+    public async Task MuteAsync_WithAFader_GoesSilentOverTheLengthAskedAndKeepsPlaying()
+    {
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls));
+        _controller.Calls.Clear();
+
+        Assert.True(await provider.MuteAsync(TimeSpan.FromMilliseconds(800)));
+
+        Assert.Equal(["silence 800"], _controller.Calls);
+    }
+
+    // Linux, and any OS with no backend: the host stops it for the song instead.
+    [Fact]
+    public async Task MuteAsync_WhereSpotifysLevelCannotBeReached_SaysNo()
+    {
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls) { IsAvailable = false });
+
+        Assert.False(await provider.MuteAsync(TimeSpan.FromMilliseconds(800)));
+        Assert.DoesNotContain(_controller.Calls, call => call.StartsWith("silence") || call is "stop" or "pause");
+    }
+
+    [Fact]
+    public async Task MuteAsync_WithNoFaderAtAll_SaysNo()
+        => Assert.False(await Build().MuteAsync(TimeSpan.FromMilliseconds(800)));
+
+    [Fact]
+    public async Task UnmuteAsync_ComesBackUpOverTheLengthAsked()
+    {
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls));
+        await provider.MuteAsync(TimeSpan.FromMilliseconds(800));
+        _controller.Calls.Clear();
+
+        await provider.UnmuteAsync(TimeSpan.FromMilliseconds(900));
+
+        Assert.Equal(["restore 900"], _controller.Calls);
+    }
+
+    // The truth: it is playing, just not heard.
+    [Fact]
+    public async Task ReadPlaybackAsync_WhileMuted_SaysPlaying()
+    {
+        _controller.State = new SpotifyState(SpotifyPlayback.Playing, "Blue Monday", "New Order");
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls));
+        await provider.MuteAsync(TimeSpan.FromMilliseconds(800));
+
+        Assert.Equal(BreakMusicPlayback.Playing, await provider.ReadPlaybackAsync());
+    }
+
+    [Fact]
+    public async Task StopAsync_WhileMuted_StopsAndPutsTheLevelBack()
+    {
+        _breakMusic.FadeDuration.Returns(TimeSpan.Zero);
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls));
+        await provider.MuteAsync(TimeSpan.FromMilliseconds(800));
+        _controller.Calls.Clear();
+
+        await provider.StopAsync(TimeSpan.FromMilliseconds(800));
+
+        Assert.Equal(["stop", "restore once quiet"], _controller.Calls);
+    }
+
+    // A stall during a song is nudged back into playing, and stays silent.
+    [Fact]
+    public async Task AStallWhileMuted_IsNudgedAndStaysSilent()
+    {
+        _breakMusic.FadeDuration.Returns(TimeSpan.FromMilliseconds(1500));
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls), new FakeTimeProvider());
+        await provider.MuteAsync(TimeSpan.FromMilliseconds(800));
+        _controller.Calls.Clear();
+
+        _controller.State = new SpotifyState(SpotifyPlayback.Paused, "Free Fallin'", "Tom Petty", 179000, 180000);
+        _controller.RaisePlaybackChanged();
+
+        Assert.Contains("resume", _controller.Calls);
+        Assert.DoesNotContain(_controller.Calls, call => call.StartsWith("restore") || call.StartsWith("silence"));
+    }
+
+    // The host stops muted music when it closes; if it never did, the level still goes back.
+    [Fact]
+    public async Task Dispose_WhileMuted_StopsAndPutsTheLevelBack()
+    {
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls));
+        await provider.MuteAsync(TimeSpan.FromMilliseconds(800));
+        _controller.Calls.Clear();
+
+        provider.Dispose();
+
+        Assert.Equal(["stop", "restore once quiet"], _controller.Calls);
+    }
+
+    [Fact]
+    public void Dispose_NotMuted_LeavesSpotifyAlone()
+    {
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls));
+        _controller.Calls.Clear();
+
+        provider.Dispose();
+
+        Assert.Empty(_controller.Calls);
+    }
+
+    [Fact]
+    public async Task Dispose_AfterTheMusicCameBackUp_LeavesSpotifyAlone()
+    {
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls));
+        await provider.MuteAsync(TimeSpan.FromMilliseconds(800));
+        await provider.UnmuteAsync(TimeSpan.FromMilliseconds(800));
+        _controller.Calls.Clear();
+
+        provider.Dispose();
+
+        Assert.Empty(_controller.Calls);
+    }
+
+    [Fact]
+    public async Task Dispose_AfterAStopWhileMuted_LeavesSpotifyAlone()
+    {
+        var provider = Build(new SpotifySettings(), new FakeSpotifyFader(_controller.Calls));
+        await provider.MuteAsync(TimeSpan.FromMilliseconds(800));
+        await provider.StopAsync();
+        _controller.Calls.Clear();
+
+        provider.Dispose();
+
+        Assert.Empty(_controller.Calls);
+    }
+
+    // Best effort: a Spotify that will not answer must not hold KHost's shutdown.
+    [Fact]
+    public async Task Dispose_WhileMuted_AStopThatThrows_IsLoggedNotThrown()
+    {
+        var fader = new FakeSpotifyFader(_controller.Calls);
+        var provider = Build(new SpotifySettings(), fader);
+        await provider.MuteAsync(TimeSpan.FromMilliseconds(800));
+        fader.Throws = new InvalidOperationException("Spotify went away");
+
+        provider.Dispose();
+
+        Assert.Contains(_log.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+    }
+
     [Fact]
     public async Task StopAsync_NoFadeAsked_Stops()
     {

@@ -1,7 +1,7 @@
 namespace KHost.Plugins.Spotify.Control;
 
-/// <summary>Drives the Spotify desktop app on this machine. Nothing here sets its level: the
-/// room's Spotify volume is set in Spotify.</summary>
+/// <summary>Drives the Spotify desktop app on this machine. Nothing here chooses its level: the
+/// room's Spotify volume is set in Spotify, and a fade or mute only ever comes back to it.</summary>
 public interface ISpotifyController
 {
     /// <summary>What this backend cannot do, logged once at startup. Not a host warning: the host
@@ -28,4 +28,12 @@ public interface ISpotifyController
     Task ResumeAsync(CancellationToken cancellationToken = default);
     Task StopAsync(CancellationToken cancellationToken = default);
     Task SkipAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Takes Spotify to silence over <paramref name="fade"/> and leaves it playing.</summary>
+    /// <returns>False where this cannot reach Spotify's level. Defaulted to that: a backend only
+    /// sends commands, and the fading layer above it is what mutes.</returns>
+    Task<bool> MuteAsync(TimeSpan fade, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+    /// <summary>Brings back the level a <see cref="MuteAsync"/> took away, over <paramref name="fade"/>.</summary>
+    Task UnmuteAsync(TimeSpan fade, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
