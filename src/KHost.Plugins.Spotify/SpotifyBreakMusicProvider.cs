@@ -205,6 +205,16 @@ public sealed class SpotifyBreakMusicProvider : IBreakMusicProvider, IDisposable
             "Spotify was asked to play {Title} but is {Playback}; Spotify itself is not playing it",
             state.Title, state.Playback);
 
+        // A Spotify that has never played anything and was given no playlist has nothing to play,
+        // which pressing play in Spotify will not fix either.
+        if (string.IsNullOrWhiteSpace(state.Title) && SpotifyUri.Normalize(Settings.PlaylistUri) is null)
+        {
+            throw new KHostException(
+                "Spotify has nothing to play.",
+                "Set a playlist in the Spotify plugin's settings, or play something in Spotify once.",
+                "KH-SPOTIFY-NOTHING-LOADED");
+        }
+
         throw new KHostException(
             "Spotify was asked to play but stayed paused.",
             "Press play in Spotify itself. If it says it can't play this right now, the fault is in "

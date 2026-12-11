@@ -310,6 +310,32 @@ public class SpotifyBreakMusicProviderTests
         Assert.Equal(TimeSpan.FromSeconds(3), _waited);
     }
 
+    // Seen live on Windows with a fresh install: Spotify has never played anything, and no playlist
+    // is set, so there is nothing for play to start and "press play in Spotify" would not help.
+    [Fact]
+    public async Task StartAsync_NothingLoadedAndNoPlaylist_SaysThereIsNothingToPlay()
+    {
+        _controller.PlaysWhenAsked = false;
+        _controller.State = new SpotifyState(SpotifyPlayback.Paused, null);
+
+        var ex = await Assert.ThrowsAsync<KHostException>(() => Build().StartAsync());
+
+        Assert.Equal("KH-SPOTIFY-NOTHING-LOADED", ex.ReferenceCode);
+    }
+
+    // With a playlist set, an empty Spotify that stays paused is the playlist failing to play.
+    [Fact]
+    public async Task StartAsync_NothingLoadedButAPlaylistIsSet_SaysItStayedPaused()
+    {
+        _controller.PlaysWhenAsked = false;
+        _controller.State = new SpotifyState(SpotifyPlayback.Paused, null);
+
+        var ex = await Assert.ThrowsAsync<KHostException>(
+            () => Build(new SpotifySettings { PlaylistUri = "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M" }).StartAsync());
+
+        Assert.Equal("KH-SPOTIFY-NOT-PLAYING", ex.ReferenceCode);
+    }
+
     // Spotify that never plays must not hold the console past the limit.
     [Fact]
     public async Task StartAsync_SpotifyNeverPlays_GivesUpAtTheLimit()
