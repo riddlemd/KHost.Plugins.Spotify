@@ -31,13 +31,32 @@ public sealed class WindowsSpotifyController : ISpotifyController
 
     private readonly ILogger _logger;
     private readonly Func<bool> _launchIfNotRunning;
+    private readonly Func<string, bool> _launch;
+    private readonly Func<bool> _isRunning;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
     // Only construction is Windows-bound; the static decisions below are tested on every OS.
     [SupportedOSPlatform("windows")]
     public WindowsSpotifyController(ILogger logger, Func<bool> launchIfNotRunning)
+        : this(logger, launchIfNotRunning, launch: null, isRunning: null, delay: null)
+    {
+    }
+
+    /// <param name="launch">Opens a <c>spotify:</c> link; null opens it through the shell.</param>
+    /// <param name="isRunning">Whether a Spotify process is up; null asks Windows.</param>
+    /// <param name="delay">Null waits for real.</param>
+    internal WindowsSpotifyController(
+        ILogger logger,
+        Func<bool> launchIfNotRunning,
+        Func<string, bool>? launch,
+        Func<bool>? isRunning,
+        Func<TimeSpan, CancellationToken, Task>? delay)
     {
         _logger = logger;
         _launchIfNotRunning = launchIfNotRunning;
+        _launch = launch ?? Launch;
+        _isRunning = isRunning ?? IsRunning;
+        _delay = delay ?? Task.Delay;
     }
 
 #if WINDOWS_MEDIA_SESSION
@@ -61,10 +80,8 @@ public sealed class WindowsSpotifyController : ISpotifyController
 
         if (contextUri is not null)
         {
-            if (!Launch(contextUri))
+            if (!await LaunchAsync(contextUri, cancellationToken))
                 return false;
-
-            await Task.Delay(LaunchSettle, cancellationToken);
 
             // The URI loads the playlist; whether it also starts is Spotify's call, so settle and
             // ask rather than sending a toggle that might stop what it just started.
@@ -73,7 +90,7 @@ public sealed class WindowsSpotifyController : ISpotifyController
             return true;
         }
 
-        if (!IsRunning())
+        if (!_isRunning())
         {
             if (!_launchIfNotRunning())
             {
@@ -81,10 +98,8 @@ public sealed class WindowsSpotifyController : ISpotifyController
                 return false;
             }
 
-            if (!Launch("spotify:"))
+            if (!await LaunchAsync("spotify:", cancellationToken))
                 return false;
-
-            await Task.Delay(LaunchSettle, cancellationToken);
         }
 
         await ToggleToAsync(SpotifyPlayback.Playing, cancellationToken);
@@ -330,6 +345,26 @@ public sealed class WindowsSpotifyController : ISpotifyController
 
         try { return processes.Length > 0; }
         finally { foreach (var process in processes) process.Dispose(); }
+    }
+
+    /// <summary>Opens <paramref name="uri"/> and gives Spotify time to come up, then checks that it
+    /// did.</summary>
+    /// <remarks>An uninstalled Spotify can leave its <c>spotify:</c> registration behind, and opening
+    /// that throws nothing and starts nothing, so only a running Spotify proves the launch. Without
+    /// this the host is told Spotify was started, a media key goes to whatever app has focus, and
+    /// the console says Spotify "stayed paused".</remarks>
+    private async Task<bool> LaunchAsync(string uri, CancellationToken cancellationToken)
+    {
+        if (!_launch(uri))
+            return false;
+
+        await _delay(LaunchSettle, cancellationToken);
+
+        if (_isRunning())
+            return true;
+
+        _logger.LogWarning("Spotify did not start after opening {Uri}. Is the desktop app installed?", uri);
+        return false;
     }
 
     private bool Launch(string uri)
