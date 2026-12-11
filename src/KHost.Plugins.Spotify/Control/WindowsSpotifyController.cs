@@ -26,8 +26,22 @@ public sealed class WindowsSpotifyController : ISpotifyController
     private int _raiseGeneration;
 #endif
 
-    /// <summary>Spotify's own session id on the system media transport.</summary>
+    /// <summary>Spotify's session id on the system media transport, installed from its own site.</summary>
     internal const string SessionAppId = "Spotify.exe";
+
+    /// <summary>The Microsoft Store install's package family, which its session id starts with.</summary>
+    private const string StorePackagePrefix = "SpotifyAB.SpotifyMusic_";
+
+    /// <summary>Whether a session id on the system media transport is Spotify's.</summary>
+    /// <remarks>The installer from Spotify's site registers as <c>Spotify.exe</c>; the Microsoft
+    /// Store install as its app id, <c>SpotifyAB.SpotifyMusic_&lt;publisher&gt;!Spotify</c>. Missing
+    /// the second left a Store Spotify looking like it had never played, so every command went out
+    /// as a media key to whichever app had focus.</remarks>
+    internal static bool IsSpotifySession(string? appUserModelId)
+        => appUserModelId is not null
+           && (string.Equals(appUserModelId, SessionAppId, StringComparison.OrdinalIgnoreCase)
+               || (appUserModelId.StartsWith(StorePackagePrefix, StringComparison.OrdinalIgnoreCase)
+                   && appUserModelId.EndsWith("!Spotify", StringComparison.OrdinalIgnoreCase)));
 
     private readonly ILogger _logger;
     private readonly Func<bool> _launchIfNotRunning;
@@ -208,7 +222,7 @@ public sealed class WindowsSpotifyController : ISpotifyController
         try
         {
             var session = _sessionManager?.GetSessions()
-                .FirstOrDefault(s => string.Equals(s.SourceAppUserModelId, SessionAppId, StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(s => IsSpotifySession(s.SourceAppUserModelId));
 
             if (ReferenceEquals(session, _watchedSession))
                 return;
@@ -258,7 +272,7 @@ public sealed class WindowsSpotifyController : ISpotifyController
                 .RequestAsync().AsTask(cancellationToken);
 
             var session = manager.GetSessions()
-                .FirstOrDefault(s => string.Equals(s.SourceAppUserModelId, SessionAppId, StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(s => IsSpotifySession(s.SourceAppUserModelId));
 
             // No row at all means Spotify has never played this session, which is stopped.
             if (session is null)
@@ -309,7 +323,7 @@ public sealed class WindowsSpotifyController : ISpotifyController
                 .RequestAsync().AsTask(cancellationToken);
 
             var session = manager.GetSessions()
-                .FirstOrDefault(s => string.Equals(s.SourceAppUserModelId, SessionAppId, StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(s => IsSpotifySession(s.SourceAppUserModelId));
 
             if (session is null)
                 return null;
