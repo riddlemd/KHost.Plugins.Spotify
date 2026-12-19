@@ -109,7 +109,9 @@ Pause, resume and stop fade over the length set in KHost's **App Settings → Br
 and a start comes up from silence. The fade hint KHost passes to stop is the same value. The fade moves Spotify's level
 from outside the app:
 
-- **macOS:** Spotify's AppleScript `sound volume`, with the whole ramp done in one `osascript` run. Spotify loses a
+- **macOS:** Spotify's AppleScript `sound volume`, with the whole ramp done in one `osascript` run. The ramp is timed by
+  the clock (each write sets the level for the time actually gone), because AppleScript's `delay` overshoots by 50 to
+  100 ms per call and a fade counted in fixed steps ran two to three times its length. Spotify loses a
   point on most writes (writing 50 reads back 49), so the last write tries the target's neighbours and keeps whichever
   reads back closest.
 - **Windows:** Spotify's own rows in the Windows volume mixer, on every active output, through Core Audio. The level

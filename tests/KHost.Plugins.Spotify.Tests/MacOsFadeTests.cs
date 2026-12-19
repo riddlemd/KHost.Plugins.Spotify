@@ -20,23 +20,55 @@ public class MacOsFadeScriptTests
             $"the guard has to come first:\n{script}");
     }
 
-    // One process for the whole ramp: the steps are delays inside the script, not spawns.
+    // One process for the whole ramp, timed by the clock: AppleScript's delay overshoots by 50 to
+    // 100 ms whatever it is asked for, so 30 counted steps made a 1.5 s fade take 3.8 s on Spotify.
     [Fact]
-    public void Fade_WithALength_RampsInStepsInsideTheScript()
+    public void Fade_WithALength_RampsByTheClockInsideTheScript()
     {
         var script = MacOsScripts.Fade(0, TimeSpan.FromSeconds(1.5));
 
-        Assert.Contains($"repeat with i from 1 to {MacOsScripts.FadeSteps - 1}", script);
-        Assert.Contains("delay 0.05", script);
+        Assert.StartsWith("use framework \"Foundation\"\nuse scripting additions\n", script);
+        Assert.Contains("set rampGone to ((current application's NSDate's timeIntervalSinceReferenceDate()) as real) - rampStart", script);
+        Assert.Contains("if rampGone >= 1.5 then exit repeat", script);
+        Assert.Contains("* rampGone / 1.5", script);
+        Assert.Contains($"delay {MacOsScripts.FadeTick}", script);
     }
 
+    // Foundation costs every run about 0.2 s, which the state reads every few seconds should not pay.
     [Fact]
     public void Fade_WithNoLength_WritesOnlyTheFinalLevel()
     {
         var script = MacOsScripts.Fade(0, TimeSpan.Zero);
 
-        Assert.DoesNotContain("repeat with i", script);
+        Assert.DoesNotContain("rampGone", script);
         Assert.DoesNotContain("delay", script);
+        Assert.DoesNotContain("use framework", script);
+        Assert.DoesNotContain("use framework", MacOsScripts.State());
+    }
+
+    /// <summary>The real clock: a fade asked for 1 s must take about 1 s. Runs without Spotify: the
+    /// ramp is lifted out of its guard and pointed at a variable instead of Spotify's level.</summary>
+    [Fact]
+    public async Task Fade_Ramp_TakesAboutAsLongAsAsked()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+
+        var fade = MacOsScripts.Fade(0, TimeSpan.FromSeconds(1));
+        var start = fade.IndexOf("set rampStart", StringComparison.Ordinal);
+        var end = fade.IndexOf("end repeat", start, StringComparison.Ordinal) + "end repeat".Length;
+        var ramp = string.Join("\n", fade[start..end].Split('\n').Select(line => line.Trim()))
+            .Replace("set sound volume to", "set fakeLevel to", StringComparison.Ordinal);
+        var script = "use framework \"Foundation\"\nuse scripting additions\nset startLevel to 40\nset fakeLevel to 40\n"
+            + ramp + "\nreturn fakeLevel";
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var result = await ProcessRunner.RunAsync("osascript", ["-e", script]);
+        watch.Stop();
+
+        Assert.True(result.Succeeded, result.StandardError);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0.9, 1.6);
+        Assert.InRange(int.Parse(result.StandardOutput.Trim(), CultureInfo.InvariantCulture), 0, 3);
     }
 
     // AppleScript reads "0,05" as a list of two numbers, which a German Mac would hand it.
@@ -49,7 +81,10 @@ public class MacOsFadeScriptTests
         {
             CultureInfo.CurrentCulture = new CultureInfo("de-DE");
 
-            Assert.Contains("delay 0.05", MacOsScripts.Fade(0, TimeSpan.FromSeconds(1.5)));
+            var script = MacOsScripts.Fade(0, TimeSpan.FromSeconds(1.5));
+
+            Assert.Contains("if rampGone >= 1.5 then exit repeat", script);
+            Assert.Contains("delay 0.02", script);
         }
         finally
         {
@@ -299,7 +334,7 @@ public class MacOsSpotifyFaderTests
 
         await Build().SilenceAsync(TimeSpan.FromSeconds(30));
 
-        Assert.Contains("delay 0.267", _scripts[0]);
+        Assert.Contains("if rampGone >= 8 then exit repeat", _scripts[0]);
     }
 
     // osascript killed part way leaves the level between where it was and where it was heading.
