@@ -78,9 +78,21 @@ public static class MacOsScripts
 
     public static string Skip() => Guarded("next track");
 
-    /// <summary>Steps a fade takes. Each is one write inside the same process, so this buys
-    /// smoothness without costing a spawn.</summary>
-    internal const int FadeSteps = 30;
+    /// <summary>The pause between level writes in a fade. AppleScript's <c>delay</c> overshoots by
+    /// 50 to 100 ms whatever it is asked for, so a fade counted in 30 fixed steps ran two to three
+    /// times its length (1.5 s took 3.8 s on Spotify, and an 8 s fade could outlast the runner's
+    /// 10 s limit and be killed part way). The ramp is timed by the clock instead; this only sets
+    /// how often it writes.</summary>
+    internal const string FadeTick = "0.02";
+
+    /// <summary>NSDate through AppleScriptObjC: the only sub-second clock AppleScript has, since
+    /// <c>current date</c> counts whole seconds.</summary>
+    private const string Clock = "(current application's NSDate's timeIntervalSinceReferenceDate()) as real";
+
+    /// <summary>Lets <see cref="Clock"/> reach Foundation. It must come before anything else in the
+    /// script, and keeps the standard additions (<c>delay</c>) that a <c>use</c> line otherwise
+    /// switches off. Only a fade carries it: loading Foundation costs every run about 0.2 s.</summary>
+    private const string ClockHeader = "use framework \"Foundation\"\nuse scripting additions\n";
 
     /// <summary>The whole ramp in one osascript run, finishing on an exact write, and returning
     /// the level it started from and the level it landed on, tab separated.</summary>
@@ -101,15 +113,23 @@ public static class MacOsScripts
             body += $"\t\tif startLevel < {range.Low} or startLevel > {range.High} then return (startLevel as text) & tab & (startLevel as text)\n";
         }
 
-        if (duration > TimeSpan.Zero)
+        var timed = duration > TimeSpan.Zero;
+
+        if (timed)
         {
-            var pause = (duration.TotalSeconds / FadeSteps).ToString("0.###", CultureInfo.InvariantCulture);
+            // Each write sets the level for the time actually gone, so the fade ends on time however
+            // long each delay really took. It stops short of the target; the candidates below write
+            // the exact end level.
+            var seconds = duration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
 
             body +=
                 $"""
-                		repeat with i from 1 to {FadeSteps - 1}
-                			set sound volume to (startLevel + ({target} - startLevel) * i / {FadeSteps}) as integer
-                			delay {pause}
+                		set rampStart to {Clock}
+                		repeat
+                			set rampGone to ({Clock}) - rampStart
+                			if rampGone >= {seconds} then exit repeat
+                			set sound volume to (startLevel + ({target} - startLevel) * rampGone / {seconds}) as integer
+                			delay {FadeTick}
                 		end repeat
 
                 """;
@@ -139,7 +159,7 @@ public static class MacOsScripts
             		return (startLevel as text) & tab & ((sound volume) as text)
             """;
 
-        return Guarded(body);
+        return timed ? ClockHeader + Guarded(body) : Guarded(body);
     }
 
     /// <summary>Above the target first, since Spotify's usual loss is one point. Silence is only
