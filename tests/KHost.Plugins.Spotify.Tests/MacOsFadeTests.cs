@@ -47,7 +47,9 @@ public class MacOsFadeScriptTests
     }
 
     /// <summary>The real clock: a fade asked for 1 s must take about 1 s. Runs without Spotify: the
-    /// ramp is lifted out of its guard and pointed at a variable instead of Spotify's level.</summary>
+    /// ramp is lifted out of its guard and pointed at a variable instead of Spotify's level. Timed
+    /// inside the script, so osascript's start-up (several tenths of a second when the machine is
+    /// busy) is not counted against the fade.</summary>
     [Fact]
     public async Task Fade_Ramp_TakesAboutAsLongAsAsked()
     {
@@ -59,16 +61,17 @@ public class MacOsFadeScriptTests
         var end = fade.IndexOf("end repeat", start, StringComparison.Ordinal) + "end repeat".Length;
         var ramp = string.Join("\n", fade[start..end].Split('\n').Select(line => line.Trim()))
             .Replace("set sound volume to", "set fakeLevel to", StringComparison.Ordinal);
+        const string clock = "((current application's NSDate's timeIntervalSinceReferenceDate()) as real)";
         var script = "use framework \"Foundation\"\nuse scripting additions\nset startLevel to 40\nset fakeLevel to 40\n"
-            + ramp + "\nreturn fakeLevel";
+            + $"set testStart to {clock}\n" + ramp + "\n"
+            + $"return (fakeLevel as text) & tab & ((round ((({clock}) - testStart) * 1000)) as text)";
 
-        var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = await ProcessRunner.RunAsync("osascript", ["-e", script]);
-        watch.Stop();
 
         Assert.True(result.Succeeded, result.StandardError);
-        Assert.InRange(watch.Elapsed.TotalSeconds, 0.9, 1.6);
-        Assert.InRange(int.Parse(result.StandardOutput.Trim(), CultureInfo.InvariantCulture), 0, 3);
+        var parts = result.StandardOutput.Trim().Split('\t');
+        Assert.InRange(int.Parse(parts[0], CultureInfo.InvariantCulture), 0, 3);
+        Assert.InRange(int.Parse(parts[1], CultureInfo.InvariantCulture), 950, 1300);
     }
 
     // AppleScript reads "0,05" as a list of two numbers, which a German Mac would hand it.
